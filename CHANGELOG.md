@@ -6,7 +6,7 @@
 - Native device selector and disconnect, prepare removal, confirm removal and cancel buttons. Removal requires the selected device and a short-lived matching confirmation; commands are not retained, and old state is invalidated on inventory changes or broker loss.
 - Installer upgrade from v0.4.0 adds the new service without modifying existing pairings, audio configuration or base scripts; rollback removes the added service.
 - German and English labels, MQTT protocol tests and updated documentation/roadmap.
-- v0.4.0 update, rollback and all five acceptance checks passed on the original Pi 4. v0.5.0 has automated tests; live device management and fresh installation remain unverified.
+- v0.4.0 update, rollback and all five acceptance checks passed on the original Pi 4. v0.5.0 passed 72 automated tests and all nine live acceptance checks: paired and connected names, pairing switch and countdown, selection, disconnect/reconnect without re-pairing, prepare/cancel removal, and continued AirPlay and Bluetooth playback. Permanent unpairing and fresh installation remain unverified.
 
 ## 0.4.0
 

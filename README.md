@@ -27,7 +27,7 @@ Use `install` instead of `update` if the optional bridge services have not alrea
 sudo /usr/bin/python3 pi/install.py rollback
 ```
 
-Normal updates manage only the three bridge/device-manager services, with checksummed payloads, local backups and root-protected program files. Existing credentials, Bluetooth pairings and audio configuration are not changed. Home Assistant must be updated separately through Marketplace, then restarted. A fresh Pi requires the upstream AirPlay/BlueALSA setup first; see the full installation guide. v0.4.0 update and rollback passed live tests on the original Pi 4; fresh installation is still unverified. v0.5.0 has automated tests but needs live acceptance.
+Normal updates manage only the three bridge/device-manager services, with checksummed payloads, local backups and root-protected program files. Existing credentials, Bluetooth pairings and audio configuration are not changed. Home Assistant must be updated separately through Marketplace, then restarted. A fresh Pi requires the upstream AirPlay/BlueALSA setup first; see the full installation guide. v0.4.0 update and rollback passed live tests on the original Pi 4; fresh installation is still unverified. v0.5.0 passed all nine live Bluetooth device-management acceptance checks on the original Pi 4 and Home Assistant (permanent unpairing was intentionally not tested).
 
 ### Home Assistant
 
@@ -49,7 +49,7 @@ The Pi MQTT settings are in root-only `/etc/sony-hifi-mqtt.conf`. The service av
 - Play/pause, stop, next/previous and relative volume use the Bluetooth player/PCM when available. The original iPhone/Pi setup passed live playback and volume control tests; other senders may behave differently. The volume is BlueALSA's input volume, not the physical Sony knob.
 - Automatic selection uses the newest source entering playback, then playing > paused > idle. This controls the Home Assistant display and command target only; it does not switch the amplifier or prevent simultaneous audio. Bluetooth artwork is not provided. CD/tape/radio/IR control is not implemented.
 - Bluetooth device management (v0.5.0): see connected device names, paired device count, and pairing countdown. Select a specific Bluetooth device, disconnect without unpairing, or explicitly prepare and confirm removal within 20 seconds. The existing pairing switch opens the 180-second window. Devices are selected by stable opaque identifiers, never by list position. Only authorize trusted MQTT clients; the two-step protocol prevents accidental removal, not malicious broker clients.
-- v0.2.0 was validated on a live Pi 4 and Home Assistant (all eight Bluetooth metadata/control/source-switch checks passed); all seven existing services were active after reboot. The v0.3.0 diagnostic readings were then confirmed live. v0.4.0 update and rollback and all five live acceptance checks passed on the original Pi. A fresh install and v0.5.0 live acceptance remain outstanding. Run the acceptance checklist below before relying on automation.
+- v0.2.0 was validated on a live Pi 4 and Home Assistant (all eight Bluetooth metadata/control/source-switch checks passed); all seven existing services were active after reboot. The v0.3.0 diagnostic readings were then confirmed live. v0.4.0 update and rollback and all five live acceptance checks passed on the original Pi. v0.5.0 passed 72 automated tests and all nine live acceptance checks. Permanent device removal and a fresh install remain outstanding. Run the acceptance checklist below before relying on automation.
 
 ## Acceptance checklist
 
