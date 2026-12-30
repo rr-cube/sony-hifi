@@ -19,6 +19,7 @@ from .const import CONF_BASE_TOPIC, CONTROLLER_DEVICE_ID, DEFAULT_BASE_TOPIC, DE
 from .coordinator import AirPlayState
 
 PAUSE_GRACE_SECONDS = 15 * 60
+PAUSE_CONFIRMATION_SECONDS = 20
 
 FEATURES = (
     MediaPlayerEntityFeature.PLAY
@@ -63,6 +64,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         self._broker_connected = False
         self._controller_online = False
         self._pause_timeout_cancel = None
+        self._pause_confirmation_cancel = None
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to controller availability and raw binary AirPlay messages."""
@@ -109,10 +111,19 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         if isinstance(message.payload, bytes) and self._stream.update(field, message.payload):
             if not self._stream.pause_requested:
                 self._cancel_pause_timeout()
+            elif not self._stream.pause_pending:
+                self._cancel_pause_confirmation()
             self.async_write_ha_state()
 
     @callback
+    def _cancel_pause_confirmation(self) -> None:
+        if self._pause_confirmation_cancel is not None:
+            self._pause_confirmation_cancel()
+            self._pause_confirmation_cancel = None
+
+    @callback
     def _cancel_pause_timeout(self) -> None:
+        self._cancel_pause_confirmation()
         if self._pause_timeout_cancel is not None:
             self._pause_timeout_cancel()
             self._pause_timeout_cancel = None
@@ -120,7 +131,17 @@ class SonyHiFiPlayer(MediaPlayerEntity):
     @callback
     def _pause_expired(self, _now) -> None:
         self._pause_timeout_cancel = None
+        self._cancel_pause_confirmation()
         if self._stream.release_pause():
+            self.async_write_ha_state()
+
+    @callback
+    def _pause_confirmation_expired(self, _now) -> None:
+        self._pause_confirmation_cancel = None
+        if self._stream.pause_pending:
+            # No confirming notification: fall back to the last observed state.
+            self._cancel_pause_timeout()
+            self._stream.release_pause()
             self.async_write_ha_state()
 
     @property
@@ -183,6 +204,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
             for k, v in {
                 "airplay_active": self._stream.active,
                 "airplay_pause_held": self._stream.held_pause,
+                "airplay_pause_pending": self._stream.pause_pending,
                 "airplay_client": self._stream.client_name,
                 "airplay_stream_type": self._stream.stream_type,
                 "genre": self._stream.genre,
@@ -199,6 +221,12 @@ class SonyHiFiPlayer(MediaPlayerEntity):
 
     async def async_media_play(self) -> None:
         await self._remote("play")
+        if self._stream.pause_pending:
+            # The user resumed before pause was confirmed. Drop the provisional
+            # pause and display the last observed (still playing) state.
+            self._cancel_pause_timeout()
+            self._stream.release_pause()
+            self.async_write_ha_state()
 
     async def async_media_pause(self) -> None:
         if not self.available or not self._stream.session_available:
@@ -216,6 +244,15 @@ class SonyHiFiPlayer(MediaPlayerEntity):
             self._stream.release_pause()
             self.async_write_ha_state()
             raise
+
+        # Do not delay the UI until buffered AirPlay reports playing=0.
+        # If the notification already arrived during publish, no guess is needed.
+        if self._stream.mark_pause_sent():
+            self._pause_confirmation_cancel = async_call_later(
+                self.hass, PAUSE_CONFIRMATION_SECONDS,
+                self._pause_confirmation_expired,
+            )
+            self.async_write_ha_state()
 
     async def async_media_stop(self) -> None:
         await self._remote("stop")

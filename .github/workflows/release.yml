@@ -1,0 +1,93 @@
+name: Test and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sony-hifi-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run unit tests
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -m compileall -q custom_components
+          python3 -m json.tool custom_components/sony_hifi/manifest.json > /dev/null
+
+  release:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish new manifest version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(python3 - <<'PYTHON'
+          import json, re
+          from pathlib import Path
+          version = json.loads(Path("custom_components/sony_hifi/manifest.json").read_text())["version"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Expected a stable semantic version in manifest.json")
+          print(version)
+          PYTHON
+          )"
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to publish."
+            exit 0
+          fi
+
+          # Never move an existing tag. Check both lightweight and annotated tags.
+          refs="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$refs" ]]; then
+            target="$(printf '%s\n' "$refs" | awk '/\^\{\}$/ { print $1; found=1 } !first { first=$1 } END { if (!found) print first }')"
+            if [[ "$target" != "$GITHUB_SHA" ]]; then
+              echo "Existing tag $tag points to a different commit; refusing to publish."
+              exit 1
+            fi
+          fi
+
+          notes="$(mktemp)"
+          trap 'rm -f "$notes"' EXIT
+          python3 - "$version" "$notes" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          version, filename = sys.argv[1:]
+          header = f"## {version}"
+          lines = Path("CHANGELOG.md").read_text().splitlines()
+          if header not in lines:
+              raise SystemExit(f"Missing changelog entry for {version}")
+          body = []
+          for line in lines[lines.index(header) + 1:]:
+              if line.startswith("## "):
+                  break
+              body.append(line)
+          notes = "\n".join(body).strip()
+          if not notes:
+              raise SystemExit("Empty release notes")
+          Path(filename).write_text(notes + "\n")
+          PYTHON
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Sony HiFi $tag" \
+            --notes-file "$notes" --latest

@@ -90,6 +90,40 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(self.stream.state, "idle")
         self.assertFalse(self.stream.session_available)
 
+    def test_provisional_pause_is_immediate_without_changing_observed_playing(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        self.assertTrue(self.stream.mark_pause_sent())
+        self.assertEqual(self.stream.state, "paused")
+        self.assertTrue(self.stream.playing)
+        self.assertTrue(self.stream.pause_pending)
+        self.assertFalse(self.stream.held_pause)
+        self.stream.update("playing", b"1")  # repeated/stale report
+        self.assertTrue(self.stream.pause_pending)
+        self.stream.update("playing", b"0")
+        self.assertFalse(self.stream.pause_pending)
+        self.assertTrue(self.stream.held_pause)
+        self.assertEqual(self.stream.state, "paused")
+
+    def test_provisional_pause_reverts_if_no_acknowledgement(self):
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        self.stream.mark_pause_sent()
+        self.stream.release_pause()
+        self.assertEqual(self.stream.state, "playing")
+        self.assertFalse(self.stream.pause_pending)
+        self.assertFalse(self.stream.pause_requested)
+
+    def test_pause_confirmed_during_publish_needs_no_provisional_state(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        self.stream.update("active", b"0")
+        self.assertFalse(self.stream.mark_pause_sent())
+        self.assertEqual(self.stream.state, "paused")
+        self.assertTrue(self.stream.held_pause)
+
     def test_clear_removes_pause_hold(self):
         self.stream.update("playing", b"1")
         self.stream.request_pause()

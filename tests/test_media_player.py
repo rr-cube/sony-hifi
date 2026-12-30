@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 
 class Feature(IntFlag):
@@ -48,7 +48,10 @@ class MediaPlayerTests(unittest.IsolatedAsyncioTestCase):
         cls.mqtt = module("homeassistant.components.mqtt", async_publish=AsyncMock())
         cls.schedule = Mock()
         cls.cancel_timer = Mock()
-        cls.schedule.return_value = cls.cancel_timer
+        cls.cancel_confirmation = Mock()
+        cls.schedule.side_effect = lambda _hass, delay, _cb: (
+            cls.cancel_confirmation if delay == 20 else cls.cancel_timer
+        )
         package = module("sony_hifi_adapter_test")
         package.__path__ = [
             str(Path(__file__).parents[1] / "custom_components" / "sony_hifi")
@@ -83,6 +86,7 @@ class MediaPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.mqtt.async_publish.reset_mock(side_effect=True, return_value=True)
         self.schedule.reset_mock()
         self.cancel_timer.reset_mock()
+        self.cancel_confirmation.reset_mock()
         self.player = self.adapter.SonyHiFiPlayer(
             SimpleNamespace(data={"base_topic": "sony-hifi"}, title="Sony HiFi")
         )
@@ -109,7 +113,11 @@ class MediaPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.player.supported_features & Feature.PLAY)
         self.assertEqual(self.player.media_title, "Test track")
         self.assertEqual(await self.player.async_get_media_image(), (b"\xff\xd8\xfftest", "image/jpeg"))
-        self.schedule.assert_called_once_with(self.player.hass, 900, self.player._pause_expired)
+        self.schedule.assert_has_calls([
+            call(self.player.hass, 900, self.player._pause_expired),
+            call(self.player.hass, 20, self.player._pause_confirmation_expired),
+        ])
+        self.cancel_confirmation.assert_called_once()
         await self.player.async_media_play()
         self.mqtt.async_publish.assert_awaited_with(
             self.player.hass, "sony-hifi/airplay/remote", "play", qos=0, retain=False
@@ -120,6 +128,41 @@ class MediaPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.send("active", b"0")
         self.assertEqual(self.player.state, State.IDLE)
         self.assertEqual(self.player.supported_features, Feature(0))
+
+    async def test_immediate_pause_display_before_feedback(self):
+        await self.player.async_media_pause()
+        self.assertEqual(self.player.state, State.PAUSED)
+        self.assertTrue(self.player._stream.playing)
+        self.assertTrue(self.player.extra_state_attributes["airplay_pause_pending"])
+        self.assertTrue(self.player.supported_features & Feature.PLAY)
+        self.send("playing", b"0")
+        self.assertFalse(self.player.extra_state_attributes["airplay_pause_pending"])
+        self.assertEqual(self.player.state, State.PAUSED)
+        self.cancel_confirmation.assert_called_once()
+
+    async def test_missing_confirmation_reverts_to_observed_playing(self):
+        await self.player.async_media_pause()
+        self.player._pause_confirmation_expired(None)
+        self.assertEqual(self.player.state, State.PLAYING)
+        self.assertFalse(self.player._stream.pause_requested)
+        self.cancel_timer.assert_called_once()
+
+    async def test_immediate_resume_supersedes_provisional_pause(self):
+        await self.player.async_media_pause()
+        await self.player.async_media_play()
+        self.assertEqual(self.player.state, State.PLAYING)
+        self.assertFalse(self.player._stream.pause_requested)
+        self.cancel_confirmation.assert_called_once()
+        self.cancel_timer.assert_called_once()
+
+    async def test_confirmation_during_mqtt_publication(self):
+        async def confirm(*_args, **_kwargs):
+            self.send("playing", b"0")
+        self.mqtt.async_publish.side_effect = confirm
+        await self.player.async_media_pause()
+        self.assertEqual(self.player.state, State.PAUSED)
+        self.assertFalse(self.player._stream.pause_pending)
+        self.schedule.assert_called_once_with(self.player.hass, 900, self.player._pause_expired)
 
     async def test_timer_expiry(self):
         await self.simulate_pause()

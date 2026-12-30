@@ -54,6 +54,7 @@ class AirPlayState:
     active: bool | None = None
     playing: bool | None = None
     pause_requested: bool = False
+    pause_pending: bool = False
     title: str | None = None
     artist: str | None = None
     album: str | None = None
@@ -69,6 +70,8 @@ class AirPlayState:
     @property
     def state(self) -> str | None:
         """Return HA's state value; unknown until a meaningful MQTT event arrives."""
+        if self.pause_pending:
+            return "paused"
         if self.playing is True:
             return "playing"
         if self.held_pause:
@@ -93,11 +96,19 @@ class AirPlayState:
         """Remember a pause command before receiving its MQTT response."""
         self.pause_requested = True
 
+    def mark_pause_sent(self) -> bool:
+        """Show pause immediately after MQTT accepts the command, provisionally."""
+        if not self.pause_requested or self.playing is not True:
+            return False
+        self.pause_pending = True
+        return True
+
     def release_pause(self) -> bool:
         """End the pause grace period, clearing an inactive session."""
         if not self.pause_requested:
             return False
         self.pause_requested = False
+        self.pause_pending = False
         if self.active is False and self.playing is not True:
             self.clear()
             self.active = self.playing = False
@@ -140,8 +151,9 @@ class AirPlayState:
                 # RTSP connection lifetime. An explicit local pause can still
                 # be resumed even after active_end.
                 if self.pause_requested:
-                    changed = self.active is not False or self.playing is not False
+                    changed = self.active is not False or self.playing is not False or self.pause_pending
                     self.active = self.playing = False
+                    self.pause_pending = False
                     return changed
                 if self.active is False and self.playing is False and self.cover is None and self.title is None:
                     return False
@@ -153,10 +165,16 @@ class AirPlayState:
         if topic == "playing":
             if value not in ("0", "1"):
                 return False
-            if value == "1" and self.playing is not True:
+            was_pending = self.pause_pending
+            if value == "0":
+                # A stop-playing notification confirms the provisional pause.
+                self.pause_pending = False
+            elif self.playing is not True:
                 # A confirmed transition back to playback ends the pause hold.
                 self.pause_requested = False
-            return self._assign("playing", value == "1")
+                self.pause_pending = False
+            changed = self._assign("playing", value == "1")
+            return changed or was_pending != self.pause_pending
 
         if topic == "volume":
             return self._assign("volume", parse_volume(value))
