@@ -1,0 +1,14 @@
+[Unit]
+Description=Sony CMT-GP7 Bluetooth Audio
+After=bluetooth.service bluealsa.service sound.target
+Requires=bluealsa.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bluealsa-aplay --pcm=plughw:CARD=Headphones,DEV=0 --volume=software --single-audio
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

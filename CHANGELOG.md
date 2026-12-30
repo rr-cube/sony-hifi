@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- New transactional Pi installer with checksum validation, migration of managed bridge code to a root-protected location, backups, dry-run, automatic failure recovery and manual rollback.
+- Fresh-install payload based on the original working controller, audio playback service, pairing agent and `sony-bt`; non-fresh updates deliberately preserve existing base scripts and paired devices.
+- Step-by-step Raspberry Pi OS, NQPTP/Shairport Sync, MQTT, Bluetooth and Home Assistant setup, plus hardware requirements and roadmap.
+- Document distinct AirPlay/Bluetooth display names; no unsupported iOS icon/device identity changes.
+- Original HiFi Marketplace icon with a 512px high-resolution asset.
+- Use one runner per workflow run, explicit Ubuntu 24.04 and per-revision concurrency; release includes checksummed Pi source archive.
+- v0.3.0 diagnostic sensor readings confirmed on the original Pi. The new installer and fresh controller still need live acceptance tests.
+
 ## 0.3.0
 
 - Add six native diagnostic sensors for CPU temperature, uptime, Wi-Fi signal, memory usage, disk usage and active service count with individual statuses.

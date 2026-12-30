@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -u /opt/sony-hifi/diagnostics-bridge.py
+ExecStart=/usr/bin/python3 -u /usr/local/lib/sony-hifi/diagnostics-bridge.py
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

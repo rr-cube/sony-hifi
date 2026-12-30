@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+
+DURATION=180
+TIMER="sony-bt-timeout"
+
+case "${1:-status}" in
+    pair)
+        systemctl is-active --quiet sony-bluetooth-agent
+        systemctl stop "$TIMER.timer" 2>/dev/null || true
+        systemctl stop "$TIMER.service" 2>/dev/null || true
+        systemd-run --quiet --unit="$TIMER" --on-active="${DURATION}s" /usr/local/bin/sony-bt stop
+        bluetoothctl pairable on
+        if ! bluetoothctl discoverable on; then
+            bluetoothctl pairable off || true
+            exit 1
+        fi
+        echo "Pairing enabled for $DURATION seconds."
+        ;;
+    stop)
+        result=0
+        bluetoothctl discoverable off || result=1
+        bluetoothctl pairable off || result=1
+        systemctl stop "$TIMER.timer" 2>/dev/null || true
+        echo "Pairing disabled."
+        exit "$result"
+        ;;
+    status)
+        echo "=== Sony CMT-GP7 Bluetooth ==="
+        bluetoothctl show | grep -E 'Alias:|Powered:|Discoverable:|Pairable:'
+        echo
+        systemctl list-timers "$TIMER.timer" --no-pager
+        bluetoothctl devices Connected
+        ;;
+    devices)
+        bluetoothctl devices Paired
+        bluetoothctl devices Trusted
+        ;;
+    remove)
+        if [[ ! "${2:-}" =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]]; then
+            echo "Usage: sony-bt remove MAC" >&2
+            exit 1
+        fi
+        bluetoothctl remove "$2"
+        ;;
+    *)
+        echo "Usage: sony-bt {pair|stop|status|devices|remove MAC}" >&2
+        exit 1
+        ;;
+esac

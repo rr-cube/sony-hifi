@@ -10,12 +10,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: sony-hifi-${{ github.workflow }}-${{ github.ref }}
+  group: sony-hifi-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,17 +27,24 @@ jobs:
           python3 -m unittest discover -s tests -v
           python3 -m compileall -q custom_components pi
           python3 -m json.tool custom_components/sony_hifi/manifest.json > /dev/null
+          (cd pi && sha256sum -c SHA256SUMS)
 
   release:
-    needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Run unit tests
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -m compileall -q custom_components pi
+          python3 -m json.tool custom_components/sony_hifi/manifest.json > /dev/null
+          (cd pi && sha256sum -c SHA256SUMS)
       - name: Publish new manifest version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,6 +97,24 @@ jobs:
               raise SystemExit("Empty release notes")
           Path(filename).write_text(notes + "\n")
           PYTHON
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+          # Only tracked files at this revision; no local credentials or bytecode.
+          asset="sony-hifi-pi-$tag.tar.gz"
+          git archive --format=tar.gz --prefix="sony-hifi-$tag/" \
+            --output="$asset" "$GITHUB_SHA" pi docs ROADMAP.md README.md CHANGELOG.md LICENSE
+          sha256sum "$asset" > "$asset.sha256"
+          # Older queued releases must not replace a more recent semantic version as latest.
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease)"
+          latest="$(python3 - "$version" "$releases" <<'PYTHON'
+          import json, re, sys
+          current = tuple(map(int, sys.argv[1].split(".")))
+          versions = []
+          for release in json.loads(sys.argv[2]):
+              match = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)", release["tagName"])
+              if match and not release["isDraft"] and not release["isPrerelease"]:
+                  versions.append(tuple(map(int, match.groups())))
+          print("false" if any(version > current for version in versions) else "true")
+          PYTHON
+          )"
+          gh release create "$tag" "$asset" "$asset.sha256" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Sony HiFi $tag" \
-            --notes-file "$notes" --latest
+            --notes-file "$notes" --latest="$latest"
