@@ -64,6 +64,48 @@
       },
       "bluetooth_cancel_remove": {
         "name": "Cancel device removal"
+      },
+      "ir_power_toggle": {
+        "name": "Power toggle (IR)"
+      },
+      "ir_volume_up": {
+        "name": "Volume up (IR)"
+      },
+      "ir_volume_down": {
+        "name": "Volume down (IR)"
+      },
+      "ir_mute": {
+        "name": "Mute toggle (IR)"
+      },
+      "ir_function": {
+        "name": "Cycle source (IR)"
+      },
+      "ir_md": {
+        "name": "MD / VIDEO (IR)"
+      },
+      "ir_cd": {
+        "name": "CD (IR)"
+      },
+      "ir_tape": {
+        "name": "Tape (IR)"
+      },
+      "ir_tuner": {
+        "name": "Tuner (IR)"
+      },
+      "ir_play": {
+        "name": "Play (IR)"
+      },
+      "ir_pause": {
+        "name": "Pause (IR)"
+      },
+      "ir_stop": {
+        "name": "Stop (IR)"
+      },
+      "ir_next": {
+        "name": "Next (IR)"
+      },
+      "ir_previous": {
+        "name": "Previous (IR)"
       }
     }
   }

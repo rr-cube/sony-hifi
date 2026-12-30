@@ -1,0 +1,20 @@
+[Unit]
+Description=Sony HiFi optional verified IR commands
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /usr/local/lib/sony-hifi/ir-bridge.py serve
+Restart=always
+RestartSec=5
+StateDirectory=sony-hifi-ir
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

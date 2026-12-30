@@ -114,6 +114,36 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(self.systemd.units[unit]["active"])
         self.assertTrue(self.systemd.units[manager.BRIDGE_UNITS[0]]["active"])
 
+    def test_ir_is_opt_in_and_transactional(self):
+        unit = manager.IR_UNIT
+        unit_file = self.install.path(manager.UNITS / unit)
+        script = self.install.path(manager.LIB / "ir-bridge.py")
+        self.install.install(update=True)
+        self.assertFalse(unit_file.exists())
+        self.assertFalse(script.exists())
+        self.install.rollback()
+        self.install.install(update=True, with_ir=True, dry_run=True)
+        self.assertFalse(unit_file.exists())
+        self.install.install(update=True, with_ir=True)
+        self.assertTrue(unit_file.exists())
+        self.assertTrue(script.exists())
+        self.assertTrue(self.systemd.units[unit]["active"])
+        self.install.rollback()
+        self.assertFalse(unit_file.exists())
+        self.assertFalse(script.exists())
+        self.assertFalse(self.systemd.units[unit]["active"])
+
+    def test_ir_preflight_fails_before_changes(self):
+        original = self.install.run
+        def fail_ir(args, **kwargs):
+            if args[0] == sys.executable:
+                return SimpleNamespace(returncode=1, stdout="", stderr="no sender")
+            return original(args, **kwargs)
+        self.install.run = fail_ir
+        with self.assertRaisesRegex(manager.InstallError, "IR hardware"):
+            self.install.install(update=True, with_ir=True)
+        self.assertFalse(any(args[1] == "stop" for args in self.systemd.calls))
+
     def test_failed_install_restores_previous_state(self):
         self.systemd.fail_start = manager.BRIDGE_UNITS[-1]
         with self.assertRaises(manager.InstallError):

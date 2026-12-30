@@ -64,6 +64,48 @@
       },
       "bluetooth_cancel_remove": {
         "name": "Entfernen abbrechen"
+      },
+      "ir_power_toggle": {
+        "name": "Ein/Aus umschalten (IR)"
+      },
+      "ir_volume_up": {
+        "name": "Anlagenlautstärke + (IR)"
+      },
+      "ir_volume_down": {
+        "name": "Anlagenlautstärke − (IR)"
+      },
+      "ir_mute": {
+        "name": "Stummschaltung umschalten (IR)"
+      },
+      "ir_function": {
+        "name": "Quelle weiterschalten (IR)"
+      },
+      "ir_md": {
+        "name": "MD / VIDEO (IR)"
+      },
+      "ir_cd": {
+        "name": "CD (IR)"
+      },
+      "ir_tape": {
+        "name": "Kassette (IR)"
+      },
+      "ir_tuner": {
+        "name": "Radio (IR)"
+      },
+      "ir_play": {
+        "name": "Wiedergabe (IR)"
+      },
+      "ir_pause": {
+        "name": "Pause (IR)"
+      },
+      "ir_stop": {
+        "name": "Stopp (IR)"
+      },
+      "ir_next": {
+        "name": "Weiter (IR)"
+      },
+      "ir_previous": {
+        "name": "Zurück (IR)"
       }
     }
   }

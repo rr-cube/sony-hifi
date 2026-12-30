@@ -43,6 +43,8 @@ BRIDGE_FILES = (
     ("bluetooth_devices.py", LIB / "bluetooth-devices.py", 0o644),
     *((unit, UNITS / unit, 0o644) for unit in BRIDGE_UNITS),
 )
+IR_UNIT = "sony-hifi-ir.service"
+IR_FILES = (("ir_bridge.py", LIB / "ir-bridge.py", 0o644), (IR_UNIT, UNITS / IR_UNIT, 0o644))
 ALL_FILES = BASE_FILES + BRIDGE_FILES
 ALL_UNITS = BASE_UNITS + BRIDGE_UNITS
 
@@ -287,7 +289,7 @@ class Installer:
             raise InstallError("Invalid backup ID")
         directory = self.backups / ident
         data = json.loads((directory / "metadata.json").read_text())
-        if not set(data["units"]) <= set(ALL_UNITS) or not set(data["files"]) <= {str(t) for _, t, _ in ALL_FILES}:
+        if not set(data["units"]) <= {*ALL_UNITS, IR_UNIT} or not set(data["files"]) <= {str(t) for _, t, _ in ALL_FILES + IR_FILES}:
             raise InstallError("Unexpected backup target")
         prepared = {}
         for target, entry in data["files"].items():
@@ -348,18 +350,27 @@ class Installer:
                 self.systemctl("start", unit)
         self.verify_running([unit for unit in units if units[unit]["active"]])
 
-    def install(self, fresh=False, update=False, dry_run=False):
+    def install(self, fresh=False, update=False, dry_run=False, with_ir=False):
         with self.lock():
             state = self.state()
             if state["pending"]:
                 raise InstallError("Unfinished operation found; run rollback before installing again.")
             files = ALL_FILES if fresh else BRIDGE_FILES
             units = ALL_UNITS if fresh else BRIDGE_UNITS
+            if with_ir:
+                files += IR_FILES
+                units += (IR_UNIT,)
             prepared = verify_payload(self.source, files)
             self.preflight(fresh)
+            if with_ir:
+                check = self.run([sys.executable, str(self.source / "ir_bridge.py"), "check"],
+                                 capture_output=True, text=True, timeout=10)
+                if check.returncode:
+                    raise InstallError("IR hardware is not configured or available. Set up IR first; audio services unchanged.")
+
             for unit in units:
                 facts = self.facts(unit)
-                if update and not facts["exists"] and unit != DEVICE_UNIT:
+                if update and not facts["exists"] and unit not in (DEVICE_UNIT, IR_UNIT):
                     raise InstallError(f"Missing {unit}; use install to repair.")
             print("Will manage:", ", ".join(units))
             if dry_run:
@@ -415,6 +426,8 @@ class Installer:
                      "bluetooth.service", "bluealsa.service", *ALL_UNITS):
             status = self.systemctl("is-active", unit, check=False).stdout.strip() or "unknown"
             print(f"{unit:37} {status}")
+        ir_status = self.systemctl("is-active", IR_UNIT, check=False).stdout.strip() or "unknown"
+        print(f"{IR_UNIT:37} {ir_status} (optional)")
         state = self.state()
         print("Latest rollback:", state["history"][-1] if state["history"] else "none")
         print("Pending recovery:", state["pending"] or "none")
@@ -425,11 +438,14 @@ def main():
     parser.add_argument("command", choices=("configure", "install", "update", "rollback", "status"))
     parser.add_argument("--fresh", action="store_true", help="Install base controller and pairing on a new Pi only")
     parser.add_argument("--dry-run", action="store_true", help="Validate first; do not change services or code")
+    parser.add_argument("--with-ir", action="store_true", help="Explicitly install/update configured optional IR hardware")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Use sudo /usr/bin/python3 pi/install.py ...")
     if args.fresh and args.command != "install":
         parser.error("--fresh is only valid for install")
+    if args.with_ir and args.command not in ("install", "update"):
+        parser.error("--with-ir is only valid for install/update")
     if args.dry_run and args.command not in ("install", "update"):
         parser.error("--dry-run is only valid for install/update")
     os.umask(0o077)
@@ -438,7 +454,7 @@ def main():
         if args.command == "configure":
             configure()
         elif args.command in ("install", "update"):
-            installer.install(args.fresh, args.command == "update", args.dry_run)
+            installer.install(args.fresh, args.command == "update", args.dry_run, args.with_ir)
         elif args.command == "rollback":
             installer.rollback()
         else:
