@@ -2,7 +2,7 @@
 
 Home Assistant custom integration for a Sony CMT-GP7 retrofitted with a Raspberry Pi, Shairport Sync (AirPlay 2), and an MQTT-connected controller.
 
-**Version 0.1.0 — early test version.** AirPlay media player only. It does not replace the original Sony amplifier or its controls.
+**Version 0.1.1 — early test version.** AirPlay media player only. It does not replace the original Sony amplifier or its controls.
 
 ## Voraussetzungen / Prerequisites
 
@@ -31,22 +31,29 @@ Add the GitHub URL to Marketplace (or custom repositories in older HACS), instal
 
 - Native media player, AirPlay session/playback status, title, artist, album and track ID.
 - Cover artwork delivered locally through Home Assistant's media-player image proxy (bounded to 5 MiB, recognized raster formats only).
-- Play, pause, stop, next/previous track, relative volume up/down via Shairport Sync MQTT remote commands. Pause was verified on the original project; other commands depend on the sender and need live testing. Commands are never retained.
+- Play, pause, stop, next/previous track, relative volume up/down via Shairport Sync MQTT remote commands. Pause, next/previous, relative volume and direct MQTT play were verified on the original project; commands depend on the sender. Commands are never retained.
 - Read-only approximate AirPlay input volume from the first dB field, not physical receiver volume. No absolute volume slider or physical power control.
-- Idle is **not** physical standby. Active session without playback is treated as paused after a stop-playing event. A session ending clears displayed metadata.
+- Idle is **not** physical standby. Active session without playback is treated as paused after a stop-playing event. A session ending normally clears displayed metadata.
+- Since v0.1.1: a pause requested via this media player preserves its controls and metadata for up to 15 minutes even when Shairport reports no recent audio activity. Verified direct MQTT playback can be resumed in this condition. Resume, stop, expiry, or loss of availability releases the hold. MQTT does not reliably distinguish an external pause from disconnection; physically disconnecting AirPlay while already on a locally requested pause can leave the display paused until the hold expires or Stop is pressed. A pause initiated exclusively on the iPhone may still become idle.
 - With `publish_retain = "no"`, HA cannot recover already-published metadata/status after a reload or broker loss. Reconnect AirPlay to obtain fresh state. The player starts unknown until a state event is received. Existing Shairport discovery can stay enabled.
 - Bluetooth playback and CD/tape/radio/IR control are not represented in this first player. The existing Bluetooth audio and pairing services are unaffected.
-- Not yet integration-tested on a live Home Assistant instance. Run the acceptance checklist below before relying on automation.
+- v0.1.0 was tested on a live Home Assistant instance; the v0.1.1 pause fix still needs live validation. Run the acceptance checklist below before relying on automation.
 
 ## Acceptance checklist
 
 - Install/add/reload integration, confirm player and existing controller entities appear.
 - Start streaming from Apple Music, confirm title/artist, cover and playing status.
-- Pause/resume; next/previous; test volume step with the amplifier at low volume.
-- Disconnect AirPlay: player becomes idle, metadata/cover clear.
+- Pause in Home Assistant and wait until Shairport reports inactive (previously the controls disappeared); verify that Play, title and cover stay visible, then resume via Play. Check next/previous and volume step at low volume.
+- Test Stop during a held pause; the assumed paused state must clear. Allow 15 minutes for a pause hold to expire if the AirPlay connection was removed while paused.
+- Disconnect AirPlay during playback (without first pausing via HA): player becomes idle, metadata/cover clear.
 - Restart Home Assistant and reconnect AirPlay; observe fresh status and confirm Bluetooth still works.
 - Stop Pi controller or disconnect MQTT: player becomes unavailable (MQTT last will may take time).
 - Remove the integration: only its media player/subscriptions are removed; existing MQTT entities and Pi services are untouched.
+
+## Changelog
+
+- **0.1.1:** Fix loss of resume controls and artwork after an HA-initiated pause; bounded pause grace period and regression tests. No Pi configuration change.
+- **0.1.0:** Initial AirPlay media player.
 
 ## Development
 

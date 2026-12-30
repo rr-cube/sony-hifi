@@ -34,6 +34,71 @@ class ProtocolTests(unittest.TestCase):
         self.stream.update("playing", b"1")
         self.assertEqual(self.stream.state, "playing")
 
+    def test_local_pause_survives_inactive_and_preserves_metadata(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.update("title", b"Test track")
+        self.stream.update("cover", b"\xff\xd8\xfftest")
+        self.stream.request_pause()
+        self.assertEqual(self.stream.state, "playing")
+        # Duplicate playing events can precede the pause acknowledgement.
+        self.stream.update("playing", b"1")
+        self.assertTrue(self.stream.pause_requested)
+        self.stream.update("playing", b"0")
+        self.stream.update("active", b"0")
+        self.assertEqual(self.stream.state, "paused")
+        self.assertTrue(self.stream.session_available)
+        self.assertTrue(self.stream.held_pause)
+        self.assertEqual(self.stream.title, "Test track")
+        self.assertIsNotNone(self.stream.cover_hash)
+        self.assertFalse(self.stream.update("active", b"0"))
+        self.stream.update("playing", b"1")
+        self.assertEqual(self.stream.state, "playing")
+        self.assertFalse(self.stream.pause_requested)
+        self.stream.update("active", b"0")
+        self.assertEqual(self.stream.state, "idle")
+        self.assertIsNone(self.stream.title)
+
+    def test_pause_hold_expires_and_clears_inactive_session(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        # Inactive can arrive even if the playing=0 message was missed.
+        self.stream.update("active", b"0")
+        self.assertEqual(self.stream.state, "paused")
+        self.assertTrue(self.stream.release_pause())
+        self.assertEqual(self.stream.state, "idle")
+        self.assertFalse(self.stream.session_available)
+        self.assertFalse(self.stream.release_pause())
+
+    def test_release_while_active_keeps_observed_state(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        self.stream.update("playing", b"0")
+        self.stream.release_pause()
+        self.assertEqual(self.stream.state, "paused")
+        self.assertFalse(self.stream.held_pause)
+        self.stream.update("active", b"0")
+        self.assertEqual(self.stream.state, "idle")
+
+    def test_unrequested_pause_or_disconnect_still_becomes_idle(self):
+        self.stream.update("active", b"1")
+        self.stream.update("playing", b"1")
+        self.stream.update("playing", b"0")
+        self.stream.update("active", b"0")
+        self.assertEqual(self.stream.state, "idle")
+        self.assertFalse(self.stream.session_available)
+
+    def test_clear_removes_pause_hold(self):
+        self.stream.update("playing", b"1")
+        self.stream.request_pause()
+        self.stream.update("active", b"0")
+        self.stream.clear()
+        self.assertIsNone(self.stream.state)
+        self.assertFalse(self.stream.pause_requested)
+        self.assertFalse(self.stream.session_available)
+
     def test_playing_before_active(self):
         self.stream.update("playing", b"1")
         self.assertEqual(self.stream.state, "playing")
