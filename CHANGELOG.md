@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add six native diagnostic sensors for CPU temperature, uptime, Wi-Fi signal, memory usage, disk usage and active service count with individual statuses.
+- New optional read-only Raspberry Pi systemd diagnostics bridge sends a timestamped retained MQTT heartbeat every 30 seconds; it does not modify existing audio services.
+- Reject stale or invalid telemetry and mark diagnostics unavailable on broker loss, bridge shutdown or a missing heartbeat.
+- German and English sensor translations, installation instructions and automated protocol/lifecycle tests.
+- v0.2.0 Bluetooth control, metadata and source switching passed all eight live acceptance checks; all seven existing services restarted successfully. v0.3.0 still needs live validation.
+
 ## 0.2.0
 
 - Unified media player for AirPlay 2 and Bluetooth via an optional Pi-side MQTT bridge.

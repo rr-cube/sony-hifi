@@ -2,7 +2,7 @@
 
 Home Assistant custom integration for a Sony CMT-GP7 retrofitted with a Raspberry Pi, Shairport Sync (AirPlay 2), and an MQTT-connected controller.
 
-**Version 0.2.0 — early test version.** Unified AirPlay 2 and optional Bluetooth media player. It does not replace the original Sony amplifier or its controls.
+**Version 0.3.0 — early test version.** Unified AirPlay 2 and optional Bluetooth media player. It does not replace the original Sony amplifier or its controls.
 
 ## Voraussetzungen / Prerequisites
 
@@ -56,6 +56,39 @@ private broker; do not make it publicly accessible. Listen to the state and avai
 topics from Home Assistant's MQTT integration to diagnose the bridge. To disable only the
 bridge, use `sudo systemctl disable --now sony-hifi-bt-bridge`.
 
+## Optional system diagnostics (Raspberry Pi)
+
+Version 0.3.0 adds native diagnostic sensors to the existing Sony HiFi device:
+CPU temperature, uptime, Wi-Fi signal (wlan0), RAM usage (using MemAvailable),
+root filesystem usage and the number of active audio/control services out of seven.
+The service sensor also reports the individual systemd ActiveState values as attributes.
+The diagnostic bridge itself is not counted in the seven monitored services.
+The bridge is read-only and publishes no network identifiers or credentials.
+It is independent of audio playback; existing audio services need not be changed.
+
+From the checked-out release source on your Pi (or the extracted source archive):
+
+```bash
+sudo apt install python3-paho-mqtt iw
+sudo install -o root -g root -m 644 pi/diagnostics_bridge.py /opt/sony-hifi/diagnostics-bridge.py
+sudo install -o root -g root -m 644 pi/sony-hifi-diagnostics.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now sony-hifi-diagnostics
+sudo systemctl restart sony-hifi-diagnostics
+sudo systemctl status sony-hifi-diagnostics --no-pager
+```
+
+The existing `/etc/sony-hifi-mqtt.conf` configuration is reused. Allow MQTT publishing
+on `sony-hifi/diagnostics/state` and `sony-hifi/diagnostics/availability`, and Home
+Assistant subscriptions to those topics. A retained snapshot is published every 30
+seconds, with an online/offline last will and a 90-second freshness timeout. Keep
+the Pi and HA clocks synchronized. If an individual metric cannot be read, it is
+unknown, not zero. Missing services are marked not-found, and incomplete systemd
+results make the active-service count unknown. A stopped bridge, broker disconnect,
+or expired snapshot makes the diagnostic sensors unavailable; the media player has
+its own availability and remains independent. If the bridge is not installed, the
+sensors are unavailable without preventing AirPlay/Bluetooth operation.
+
 ## Features and limitations
 
 - Native media player, AirPlay session/playback status, title, artist, album and track ID.
@@ -69,7 +102,7 @@ bridge, use `sudo systemctl disable --now sony-hifi-bt-bridge`.
 - With the optional bridge, Bluetooth title, artist, album, play/pause state and codec are read from BlueZ and BlueALSA. AVRCP pause takes precedence over an active PCM transport. The bridge polls once per second; device updates may arrive later.
 - Play/pause, stop, next/previous and relative volume use the Bluetooth player/PCM when available. Sender support and audible volume behavior still need live testing. The volume is BlueALSA's input volume, not the physical Sony knob.
 - Automatic selection uses the newest source entering playback, then playing > paused > idle. This controls the Home Assistant display and command target only; it does not switch the amplifier or prevent simultaneous audio. Bluetooth artwork is not provided. CD/tape/radio/IR control is not implemented.
-- v0.1.0 and the v0.1.1 pause fix were tested on a live Home Assistant instance; the v0.1.2 responsive UI and v0.2.0 Bluetooth bridge still need live validation. Run the acceptance checklist below before relying on automation.
+- v0.2.0 was validated on a live Pi 4 and Home Assistant (all eight Bluetooth metadata/control/source-switch checks passed); all seven existing services were active after reboot. The v0.3.0 diagnostics platform still needs live validation. Run the acceptance checklist below before relying on automation.
 
 ## Acceptance checklist
 
@@ -82,7 +115,8 @@ bridge, use `sudo systemctl disable --now sony-hifi-bt-bridge`.
 - Disconnect Bluetooth; confirm idle or fallback to an existing AirPlay session. Start AirPlay after Bluetooth, and vice versa, to verify source and control routing. Stop the bridge and verify AirPlay still works.
 - Restart Home Assistant and reconnect AirPlay; observe fresh status and confirm Bluetooth still works.
 - Stop Pi controller or disconnect MQTT: player becomes unavailable (MQTT last will may take time).
-- Remove the integration: only its media player/subscriptions are removed; existing MQTT entities and Pi services are untouched.
+- With the diagnostics bridge installed, verify all six sensors, including seven active services and individual service attributes. Compare temperature, uptime and WLAN signal to Pi commands. Disconnect/stop only the diagnostics bridge and verify its sensors become unavailable while audio remains usable, then restart it.
+- Remove the integration: only its media player, diagnostic sensors and subscriptions are removed; existing MQTT entities and Pi services are untouched.
 
 ## Changelog
 
@@ -99,4 +133,4 @@ Unit tests exercise observed message order, volume parsing, input validation, ar
 
 ## Roadmap
 
-Bluetooth artwork exploration, audio-source arbitration, automatic power and source switching (IR hardware), physical volume control and safe standby logic.
+Bluetooth artwork exploration, hardware diagnostics and alerts, audio-source arbitration, automatic power and source switching (IR hardware), physical volume control and safe standby logic.

@@ -4,13 +4,39 @@
       "user": {
         "title": "Connect Sony HiFi",
         "description": "Use the MQTT base topic from your Pi controller. Shairport Sync publishes under this topic followed by /airplay. Existing Home Assistant MQTT credentials are used.",
-        "data": {"base_topic": "MQTT base topic"}
+        "data": {
+          "base_topic": "MQTT base topic"
+        }
       }
     },
     "error": {
       "invalid_topic": "Enter a concrete MQTT topic without wildcards.",
       "mqtt_not_configured": "Set up the Home Assistant MQTT integration first."
     },
-    "abort": {"already_configured": "This MQTT base topic is already configured."}
+    "abort": {
+      "already_configured": "This MQTT base topic is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "temperature": {
+        "name": "CPU temperature"
+      },
+      "uptime": {
+        "name": "Uptime"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "memory_percent": {
+        "name": "Memory usage"
+      },
+      "disk_percent": {
+        "name": "Disk usage"
+      },
+      "active_services": {
+        "name": "Active services"
+      }
+    }
   }
 }
