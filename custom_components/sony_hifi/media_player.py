@@ -1,0 +1,197 @@
+"""Native Home Assistant media player for Sony HiFi's AirPlay stream."""
+
+from homeassistant.components import mqtt
+from homeassistant.components.media_player import (
+    MediaPlayerDeviceClass,
+    MediaPlayerEntity,
+    MediaPlayerEntityFeature,
+    MediaPlayerState,
+    MediaType,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .const import CONF_BASE_TOPIC, CONTROLLER_DEVICE_ID, DEFAULT_BASE_TOPIC, DEVICE_NAME, DOMAIN
+from .coordinator import AirPlayState
+
+FEATURES = (
+    MediaPlayerEntityFeature.PLAY
+    | MediaPlayerEntityFeature.PAUSE
+    | MediaPlayerEntityFeature.STOP
+    | MediaPlayerEntityFeature.NEXT_TRACK
+    | MediaPlayerEntityFeature.PREVIOUS_TRACK
+    | MediaPlayerEntityFeature.VOLUME_STEP
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    """Add the single media player."""
+    async_add_entities([SonyHiFiPlayer(entry)])
+
+
+class SonyHiFiPlayer(MediaPlayerEntity):
+    """Read parsed MQTT metadata and send non-retained remote commands."""
+
+    _attr_has_entity_name = True
+    _attr_name = None
+    _attr_device_class = MediaPlayerDeviceClass.SPEAKER
+    _attr_should_poll = False
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        self._base = entry.data[CONF_BASE_TOPIC]
+        self._airplay = f"{self._base}/airplay"
+        self._attr_unique_id = f"{self._base}_media_player"
+        identifiers = {(DOMAIN, self._base)}
+        if self._base == DEFAULT_BASE_TOPIC:
+            # Attach to the existing MQTT-discovered Pi controller device.
+            identifiers.add(("mqtt", CONTROLLER_DEVICE_ID))
+        self._attr_device_info = DeviceInfo(
+            identifiers=identifiers,
+            name=DEVICE_NAME if self._base == DEFAULT_BASE_TOPIC else entry.title,
+            manufacturer="Sony",
+            model="CMT-GP7",
+        )
+        self._stream = AirPlayState()
+        self._broker_connected = False
+        self._controller_online = False
+
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to controller availability and raw binary AirPlay messages."""
+        await super().async_added_to_hass()
+        self._broker_connected = mqtt.is_connected(self.hass)
+        self.async_on_remove(
+            mqtt.async_subscribe_connection_status(self.hass, self._connection_changed)
+        )
+        self.async_on_remove(
+            await mqtt.async_subscribe(
+                self.hass, f"{self._base}/availability", self._availability_changed,
+                qos=1,
+            )
+        )
+        self.async_on_remove(
+            await mqtt.async_subscribe(
+                self.hass, f"{self._airplay}/#", self._message_received,
+                qos=1, encoding=None,
+            )
+        )
+
+    @callback
+    def _connection_changed(self, connected: bool) -> None:
+        self._broker_connected = connected
+        if not connected:
+            self._controller_online = False
+            self._stream.clear()
+        self.async_write_ha_state()
+
+    @callback
+    def _availability_changed(self, message) -> None:
+        self._controller_online = message.payload == "online"
+        if not self._controller_online:
+            self._stream.clear()
+        self.async_write_ha_state()
+
+    @callback
+    def _message_received(self, message) -> None:
+        # Remote commands, raw events and device addresses are ignored by the model.
+        field = message.topic.removeprefix(f"{self._airplay}/")
+        if isinstance(message.payload, bytes) and self._stream.update(field, message.payload):
+            self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        return self._broker_connected and self._controller_online
+
+    @property
+    def state(self) -> MediaPlayerState | None:
+        state = self._stream.state
+        return MediaPlayerState(state) if state is not None else None
+
+    @property
+    def supported_features(self) -> MediaPlayerEntityFeature:
+        return FEATURES if self.available and self._stream.session_available else MediaPlayerEntityFeature(0)
+
+    @property
+    def source(self) -> str | None:
+        return "AirPlay 2" if self._stream.session_available else None
+
+    @property
+    def media_content_type(self) -> MediaType | None:
+        return MediaType.MUSIC if self._stream.session_available else None
+
+    @property
+    def media_title(self) -> str | None:
+        return self._stream.title if self._stream.session_available else None
+
+    @property
+    def media_artist(self) -> str | None:
+        return self._stream.artist if self._stream.session_available else None
+
+    @property
+    def media_album_name(self) -> str | None:
+        return self._stream.album if self._stream.session_available else None
+
+    @property
+    def media_content_id(self) -> str | None:
+        return self._stream.track_id if self._stream.session_available else None
+
+    @property
+    def volume_level(self) -> float | None:
+        return self._stream.volume if self._stream.session_available else None
+
+    @property
+    def media_image_hash(self) -> str | None:
+        return self._stream.cover_hash if self.available and self._stream.session_available else None
+
+    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+        """Use HA's authenticated media-player proxy; no external image URL."""
+        if self.media_image_hash is None:
+            return None, None
+        return self._stream.cover, self._stream.cover_type
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        if not self._stream.session_available:
+            return {}
+        return {
+            k: v
+            for k, v in {
+                "airplay_active": self._stream.active,
+                "airplay_client": self._stream.client_name,
+                "airplay_stream_type": self._stream.stream_type,
+                "genre": self._stream.genre,
+            }.items()
+            if v is not None
+        }
+
+    async def _remote(self, command: str) -> None:
+        if not self.available or not self._stream.session_available:
+            raise HomeAssistantError("No active AirPlay session")
+        await mqtt.async_publish(
+            self.hass, f"{self._airplay}/remote", command, qos=0, retain=False
+        )
+
+    async def async_media_play(self) -> None:
+        await self._remote("play")
+
+    async def async_media_pause(self) -> None:
+        await self._remote("pause")
+
+    async def async_media_stop(self) -> None:
+        await self._remote("stop")
+
+    async def async_media_next_track(self) -> None:
+        await self._remote("nextitem")
+
+    async def async_media_previous_track(self) -> None:
+        await self._remote("previtem")
+
+    async def async_volume_up(self) -> None:
+        await self._remote("volumeup")
+
+    async def async_volume_down(self) -> None:
+        await self._remote("volumedown")

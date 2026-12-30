@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sony HiFi verbinden",
+        "description": "Verwende das MQTT-Basistopic des Pi-Controllers. Shairport Sync sendet darunter im Topic /airplay. Die bestehende MQTT-Verbindung von Home Assistant wird genutzt.",
+        "data": {"base_topic": "MQTT-Basistopic"}
+      }
+    },
+    "error": {
+      "invalid_topic": "Gib ein konkretes MQTT-Topic ohne Platzhalter ein.",
+      "mqtt_not_configured": "Richte zunächst die MQTT-Integration von Home Assistant ein."
+    },
+    "abort": {"already_configured": "Dieses MQTT-Basistopic ist bereits eingerichtet."}
+  }
+}
