@@ -1,4 +1,6 @@
-"""Native Home Assistant media player for Sony HiFi's AirPlay stream."""
+"""Native Home Assistant media player for Sony HiFi streams."""
+
+import json
 
 from homeassistant.components import mqtt
 from homeassistant.components.media_player import (
@@ -15,20 +17,21 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
+from .bluetooth import AIRPLAY, BLUETOOTH, BluetoothState, SourceSelector
 from .const import CONF_BASE_TOPIC, CONTROLLER_DEVICE_ID, DEFAULT_BASE_TOPIC, DEVICE_NAME, DOMAIN
 from .coordinator import AirPlayState
 
 PAUSE_GRACE_SECONDS = 15 * 60
 PAUSE_CONFIRMATION_SECONDS = 20
 
-FEATURES = (
+PLAYBACK_FEATURES = (
     MediaPlayerEntityFeature.PLAY
     | MediaPlayerEntityFeature.PAUSE
     | MediaPlayerEntityFeature.STOP
     | MediaPlayerEntityFeature.NEXT_TRACK
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
-    | MediaPlayerEntityFeature.VOLUME_STEP
 )
+FEATURES = PLAYBACK_FEATURES | MediaPlayerEntityFeature.VOLUME_STEP
 
 
 async def async_setup_entry(
@@ -49,6 +52,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
     def __init__(self, entry: ConfigEntry) -> None:
         self._base = entry.data[CONF_BASE_TOPIC]
         self._airplay = f"{self._base}/airplay"
+        self._bt_topic = f"{self._base}/bluetooth/media"
         self._attr_unique_id = f"{self._base}_media_player"
         identifiers = {(DOMAIN, self._base)}
         if self._base == DEFAULT_BASE_TOPIC:
@@ -61,6 +65,10 @@ class SonyHiFiPlayer(MediaPlayerEntity):
             model="CMT-GP7",
         )
         self._stream = AirPlayState()
+        self._bluetooth = BluetoothState()
+        self._bluetooth_online = False
+        self._bt_session_seen = False
+        self._selection = SourceSelector()
         self._broker_connected = False
         self._controller_online = False
         self._pause_timeout_cancel = None
@@ -86,6 +94,37 @@ class SonyHiFiPlayer(MediaPlayerEntity):
                 qos=1, encoding=None,
             )
         )
+        self.async_on_remove(
+            await mqtt.async_subscribe(
+                self.hass, f"{self._bt_topic}/availability",
+                self._bluetooth_availability_changed, qos=1,
+            )
+        )
+        self.async_on_remove(
+            await mqtt.async_subscribe(
+                self.hass, f"{self._bt_topic}/state",
+                self._bluetooth_message_received, qos=1,
+            )
+        )
+
+    @callback
+    def _write_state(self) -> None:
+        self._selection.update(self._stream, self._bluetooth, self._bluetooth_online)
+        self.async_write_ha_state()
+
+    @callback
+    def _bluetooth_availability_changed(self, message) -> None:
+        self._bluetooth_online = message.payload == "online"
+        if not self._bluetooth_online:
+            self._bluetooth.clear()
+            self._bt_session_seen = False
+        self._write_state()
+
+    @callback
+    def _bluetooth_message_received(self, message) -> None:
+        if isinstance(message.payload, (str, bytes)) and self._bluetooth.update(message.payload):
+            self._bt_session_seen |= self._bluetooth.connected
+            self._write_state()
 
     @callback
     def _connection_changed(self, connected: bool) -> None:
@@ -93,8 +132,12 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         if not connected:
             self._controller_online = False
             self._stream.clear()
+            self._bluetooth.clear()
+            self._bluetooth_online = False
+            self._bt_session_seen = False
+            self._selection = SourceSelector()
             self._cancel_pause_timeout()
-        self.async_write_ha_state()
+        self._write_state()
 
     @callback
     def _availability_changed(self, message) -> None:
@@ -102,7 +145,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         if not self._controller_online:
             self._stream.clear()
             self._cancel_pause_timeout()
-        self.async_write_ha_state()
+        self._write_state()
 
     @callback
     def _message_received(self, message) -> None:
@@ -113,7 +156,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
                 self._cancel_pause_timeout()
             elif not self._stream.pause_pending:
                 self._cancel_pause_confirmation()
-            self.async_write_ha_state()
+            self._write_state()
 
     @callback
     def _cancel_pause_confirmation(self) -> None:
@@ -133,7 +176,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         self._pause_timeout_cancel = None
         self._cancel_pause_confirmation()
         if self._stream.release_pause():
-            self.async_write_ha_state()
+            self._write_state()
 
     @callback
     def _pause_confirmation_expired(self, _now) -> None:
@@ -142,7 +185,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
             # No confirming notification: fall back to the last observed state.
             self._cancel_pause_timeout()
             self._stream.release_pause()
-            self.async_write_ha_state()
+            self._write_state()
 
     @property
     def available(self) -> bool:
@@ -150,44 +193,63 @@ class SonyHiFiPlayer(MediaPlayerEntity):
 
     @property
     def state(self) -> MediaPlayerState | None:
-        state = self._stream.state
+        state = self._bluetooth.state if self.source == BLUETOOTH else self._stream.state
+        if state is None and self.source is None and self._bluetooth_online and self._bt_session_seen:
+            return MediaPlayerState.IDLE
         return MediaPlayerState(state) if state is not None else None
 
     @property
     def supported_features(self) -> MediaPlayerEntityFeature:
-        return FEATURES if self.available and self._stream.session_available else MediaPlayerEntityFeature(0)
+        if not self.available:
+            return MediaPlayerEntityFeature(0)
+        if self.source == BLUETOOTH:
+            features = MediaPlayerEntityFeature(0)
+            if self._bluetooth.player_available:
+                features |= PLAYBACK_FEATURES
+            if self._bluetooth.volume_available:
+                features |= MediaPlayerEntityFeature.VOLUME_STEP
+            return features
+        return FEATURES if self.source == AIRPLAY else MediaPlayerEntityFeature(0)
 
     @property
     def source(self) -> str | None:
-        return "AirPlay 2" if self._stream.session_available else None
+        return self._selection.selected
 
     @property
     def media_content_type(self) -> MediaType | None:
-        return MediaType.MUSIC if self._stream.session_available else None
+        return MediaType.MUSIC if self.source is not None else None
 
     @property
     def media_title(self) -> str | None:
-        return self._stream.title if self._stream.session_available else None
+        if self.source == BLUETOOTH:
+            return self._bluetooth.title
+        return self._stream.title if self.source == AIRPLAY else None
 
     @property
     def media_artist(self) -> str | None:
-        return self._stream.artist if self._stream.session_available else None
+        if self.source == BLUETOOTH:
+            return self._bluetooth.artist
+        return self._stream.artist if self.source == AIRPLAY else None
 
     @property
     def media_album_name(self) -> str | None:
-        return self._stream.album if self._stream.session_available else None
+        if self.source == BLUETOOTH:
+            return self._bluetooth.album
+        return self._stream.album if self.source == AIRPLAY else None
 
     @property
     def media_content_id(self) -> str | None:
-        return self._stream.track_id if self._stream.session_available else None
+        return self._stream.track_id if self.source == AIRPLAY else None
 
     @property
     def volume_level(self) -> float | None:
-        return self._stream.volume if self._stream.session_available else None
+        if self.source == BLUETOOTH:
+            return self._bluetooth.volume
+        return self._stream.volume if self.source == AIRPLAY else None
 
     @property
     def media_image_hash(self) -> str | None:
-        return self._stream.cover_hash if self.available and self._stream.session_available else None
+        return self._stream.cover_hash if self.available and self.source == AIRPLAY else None
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         """Use HA's authenticated media-player proxy; no external image URL."""
@@ -197,7 +259,13 @@ class SonyHiFiPlayer(MediaPlayerEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        if not self._stream.session_available:
+        if self.source == BLUETOOTH:
+            return {
+                "bluetooth_connected": self._bluetooth.connected,
+                "bluetooth_transport_running": self._bluetooth.running,
+                "bluetooth_codec": self._bluetooth.codec,
+            }
+        if self.source != AIRPLAY:
             return {}
         return {
             k: v
@@ -213,23 +281,43 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         }
 
     async def _remote(self, command: str) -> None:
-        if not self.available or not self._stream.session_available:
+        if not self.available:
+            raise HomeAssistantError("Sony HiFi is unavailable")
+        if self.source == BLUETOOTH:
+            if not self._bluetooth_online or not self._bluetooth.session_id:
+                raise HomeAssistantError("No active Bluetooth device")
+            if command in ("volumeup", "volumedown"):
+                if not self._bluetooth.volume_available:
+                    raise HomeAssistantError("Bluetooth volume control unavailable")
+            elif not self._bluetooth.player_available:
+                raise HomeAssistantError("Bluetooth remote control unavailable")
+            await mqtt.async_publish(
+                self.hass, f"{self._bt_topic}/set",
+                json.dumps({"command": command, "session_id": self._bluetooth.session_id}),
+                qos=0, retain=False,
+            )
+            return
+        if self.source != AIRPLAY or not self._stream.session_available:
             raise HomeAssistantError("No active AirPlay session")
         await mqtt.async_publish(
             self.hass, f"{self._airplay}/remote", command, qos=0, retain=False
         )
 
     async def async_media_play(self) -> None:
+        source = self.source
         await self._remote("play")
-        if self._stream.pause_pending:
+        if source == AIRPLAY and self._stream.pause_pending:
             # The user resumed before pause was confirmed. Drop the provisional
             # pause and display the last observed (still playing) state.
             self._cancel_pause_timeout()
             self._stream.release_pause()
-            self.async_write_ha_state()
+            self._write_state()
 
     async def async_media_pause(self) -> None:
-        if not self.available or not self._stream.session_available:
+        if self.source == BLUETOOTH:
+            await self._remote("pause")
+            return
+        if not self.available or self.source != AIRPLAY or not self._stream.session_available:
             raise HomeAssistantError("No active AirPlay session")
         # Record intent before publishing: playing=0 may arrive while awaiting MQTT.
         self._stream.request_pause()
@@ -242,7 +330,7 @@ class SonyHiFiPlayer(MediaPlayerEntity):
         except Exception:
             self._cancel_pause_timeout()
             self._stream.release_pause()
-            self.async_write_ha_state()
+            self._write_state()
             raise
 
         # Do not delay the UI until buffered AirPlay reports playing=0.
@@ -252,13 +340,15 @@ class SonyHiFiPlayer(MediaPlayerEntity):
                 self.hass, PAUSE_CONFIRMATION_SECONDS,
                 self._pause_confirmation_expired,
             )
-            self.async_write_ha_state()
+            self._write_state()
 
     async def async_media_stop(self) -> None:
+        source = self.source
         await self._remote("stop")
-        self._cancel_pause_timeout()
-        if self._stream.release_pause():
-            self.async_write_ha_state()
+        if source == AIRPLAY:
+            self._cancel_pause_timeout()
+            if self._stream.release_pause():
+                self._write_state()
 
     async def async_media_next_track(self) -> None:
         await self._remote("nextitem")

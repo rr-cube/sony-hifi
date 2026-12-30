@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- Unified media player for AirPlay 2 and Bluetooth via an optional Pi-side MQTT bridge.
+- Display Bluetooth AVRCP play/pause status, title, artist, album, codec and relative volume; pause remains visible even while the transport is still running.
+- Automatically select the most recently started playing source, and route media commands to that source without disconnecting the other.
+- Add a standalone systemd service for BlueZ and BlueALSA v4.3.1, with session-scoped non-retained MQTT commands and bridge availability.
+- Preserve the existing AirPlay-only setup when the optional bridge is not installed. Bluetooth artwork and physical source switching are not implemented.
+- Added unit tests for Bluetooth snapshots, source selection, command routing and volume handling. Live Bluetooth control validation is still required.
+
 ## 0.1.2
 
 - Show the paused state and Play control immediately after a locally issued MQTT pause command is published.

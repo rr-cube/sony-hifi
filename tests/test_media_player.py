@@ -1,5 +1,6 @@
 """Contract tests with mocked Home Assistant MQTT and timer interfaces."""
 import importlib
+import json
 from enum import IntFlag, StrEnum
 from pathlib import Path
 import sys
@@ -101,6 +102,70 @@ class MediaPlayerTests(unittest.IsolatedAsyncioTestCase):
         self.player._message_received(
             SimpleNamespace(topic=f"sony-hifi/airplay/{field}", payload=payload)
         )
+
+    def send_bluetooth(self, state, **kwargs):
+        self.player._bluetooth_message_received(SimpleNamespace(payload=json.dumps({
+            "connected": True, "session_id": "a"*24, "state": state,
+            "title": "BT track", "artist": "BT artist",
+            "album": "BT album", "volume": 0.3,
+            "player_available": True, "volume_available": True, **kwargs
+        })))
+
+    async def test_bluetooth_commands_and_metadata(self):
+        self.player._bluetooth_availability_changed(SimpleNamespace(payload="online"))
+        self.send_bluetooth("playing")
+        self.assertEqual(self.player.source, "Bluetooth")
+        self.assertEqual(self.player.state, State.PLAYING)
+        self.assertEqual(self.player.media_title, "BT track")
+        self.assertEqual(self.player.media_artist, "BT artist")
+        self.assertEqual(self.player.media_album_name, "BT album")
+        self.assertIsNone(self.player.media_image_hash)
+        await self.player.async_media_pause()
+        self.mqtt.async_publish.assert_awaited_with(
+            self.player.hass, "sony-hifi/bluetooth/media/set",
+            json.dumps({"command": "pause", "session_id": "a"*24}), qos=0, retain=False
+        )
+        self.assertFalse(self.player._stream.pause_requested)
+        # Simulate AirPlay ending during Bluetooth play, then AVRCP pause.
+        self.send("active", b"0")
+        self.send_bluetooth("paused", running=True)
+        self.assertEqual(self.player.source, "Bluetooth")
+        self.assertEqual(self.player.state, State.PAUSED)
+        await self.player.async_volume_up()
+        self.mqtt.async_publish.assert_awaited_with(
+            self.player.hass, "sony-hifi/bluetooth/media/set",
+            json.dumps({"command": "volumeup", "session_id": "a"*24}), qos=0, retain=False
+        )
+        self.player._bluetooth_message_received(SimpleNamespace(
+            payload='{"connected": false, "state":"idle"}'
+        ))
+        self.assertEqual(self.player.state, State.IDLE)
+        self.assertIsNone(self.player.source)
+
+    async def test_bluetooth_disconnect_without_airplay_observations(self):
+        self.player._stream.clear()
+        self.player._bluetooth_availability_changed(SimpleNamespace(payload="online"))
+        self.send_bluetooth("playing")
+        self.player._bluetooth_message_received(SimpleNamespace(
+            payload='{"connected": false, "state":"idle"}'
+        ))
+        self.assertEqual(self.player.state, State.IDLE)
+        self.assertIsNone(self.player.source)
+
+    async def test_bluetooth_bridge_offline_falls_back_to_airplay(self):
+        self.player._bluetooth_availability_changed(SimpleNamespace(payload="online"))
+        self.send_bluetooth("playing")
+        self.player._bluetooth_availability_changed(SimpleNamespace(payload="offline"))
+        self.assertEqual(self.player.source, "AirPlay 2")
+        self.assertEqual(self.player.media_title, "Test track")
+        self.assertIsNotNone(self.player.media_image_hash)
+
+    async def test_bluetooth_player_feature_capability(self):
+        self.player._bluetooth_availability_changed(SimpleNamespace(payload="online"))
+        self.send_bluetooth("playing", player_available=False)
+        self.assertEqual(self.player.supported_features, Feature.VOLUME_STEP)
+        with self.assertRaises(HomeAssistantError):
+            await self.player.async_media_pause()
 
     async def simulate_pause(self):
         await self.player.async_media_pause()

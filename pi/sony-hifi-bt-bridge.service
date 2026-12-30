@@ -1,0 +1,18 @@
+[Unit]
+Description=Sony HiFi Bluetooth media MQTT bridge
+Wants=network-online.target bluetooth.service bluealsa.service
+After=network-online.target bluetooth.service bluealsa.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /opt/sony-hifi/bluetooth-bridge.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
