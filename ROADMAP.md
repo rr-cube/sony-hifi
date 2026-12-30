@@ -7,9 +7,9 @@ Geplante Etappen, keine verbindlichen Veröffentlichungstermine. Hardwareabhäng
 | 0.1.x | AirPlay 2, Cover und Mediensteuerung in HA | Live getestet |
 | 0.2.0 | Bluetooth und automatische Wahl der gesteuerten Quelle | 8/8 Live-Checks bestanden; 7 Dienste nach Pi-Neustart aktiv |
 | 0.3.0 | CPU-Temperatur, Laufzeit, WLAN, RAM, Speicher, Dienststatus | Diagnosewerte live empfangen |
-| 0.4.0 | Installer, Updates, Rollback, vollständige Installationsanleitung, Hardware-Anforderungen, Marketplace-Icon | Implementierung; Fresh-Install/Update/Recovery auf realem Pi ausstehend |
-| 0.5.0 | IR-Prototyp: Aufnahme und Aussenden von Sony-Fernbedienungscodes | Warten auf IR-Hardware |
-| 0.6.0 | Bluetooth-Geräteverwaltung und robustes Audio-Prioritätskonzept | Geplant |
+| 0.4.0 | Installer, Updates, Rollback, vollständige Installationsanleitung, Hardware-Anforderungen, Marketplace-Icon | Update und Rollback live erfolgreich; 5/5 Abnahmetests; Fresh-Install ausstehend |
+| 0.5.0 | Bluetooth-Geräteverwaltung: Liste, Kopplungstimer, Trennen, bestätigtes Entfernen | Implementiert; automatisiert getestet, Live-Test offen |
+| 0.6.0 | IR-Prototyp: Aufnahme und Aussenden von Sony-Fernbedienungscodes; Audio-Prioritätskonzept | Geplant, IR-Hardware erforderlich |
 | 0.7.0 | Physische IR-Steuerung von Lautstärke/Eingang/Power, ohne blindes Toggle | Geplant, abhängig vom IR-Prototyp |
 | 0.8.0 | Unterspannung, WLAN-Abbrüche, Health-Checks, optionale HA-Benachrichtigungen | Geplant |
 | 0.9.0 | Automatisches Einschalten/Standby nur bei verlässlichem Zustandsfeedback; Upgrade- und Recovery-Tests | Geplant |

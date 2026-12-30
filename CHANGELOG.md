@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Independent BlueZ Bluetooth device management service, with connected names, paired-device count and pairing timer.
+- Native device selector and disconnect, prepare removal, confirm removal and cancel buttons. Removal requires the selected device and a short-lived matching confirmation; commands are not retained, and old state is invalidated on inventory changes or broker loss.
+- Installer upgrade from v0.4.0 adds the new service without modifying existing pairings, audio configuration or base scripts; rollback removes the added service.
+- German and English labels, MQTT protocol tests and updated documentation/roadmap.
+- v0.4.0 update, rollback and all five acceptance checks passed on the original Pi 4. v0.5.0 has automated tests; live device management and fresh installation remain unverified.
+
 ## 0.4.0
 
 - New transactional Pi installer with checksum validation, migration of managed bridge code to a root-protected location, backups, dry-run, automatic failure recovery and manual rollback.

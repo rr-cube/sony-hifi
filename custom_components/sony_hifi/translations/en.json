@@ -36,6 +36,34 @@
       },
       "active_services": {
         "name": "Active services"
+      },
+      "bluetooth_connected_names": {
+        "name": "Connected Bluetooth devices"
+      },
+      "bluetooth_paired_count": {
+        "name": "Paired Bluetooth devices"
+      },
+      "bluetooth_pairing_remaining": {
+        "name": "Pairing time remaining"
+      }
+    },
+    "select": {
+      "bluetooth_device": {
+        "name": "Select Bluetooth device"
+      }
+    },
+    "button": {
+      "bluetooth_disconnect": {
+        "name": "Disconnect device"
+      },
+      "bluetooth_prepare_remove": {
+        "name": "Prepare device removal"
+      },
+      "bluetooth_confirm_remove": {
+        "name": "Confirm device removal"
+      },
+      "bluetooth_cancel_remove": {
+        "name": "Cancel device removal"
       }
     }
   }

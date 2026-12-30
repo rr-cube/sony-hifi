@@ -132,7 +132,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     base = entry.data[CONF_BASE_TOPIC]
     monitor = DiagnosticsMonitor(hass, entry, base)
     await monitor.subscribe(entry)
-    async_add_entities([DiagnosticsSensor(entry, monitor.coordinator, description) for description in SENSORS])
+    async_add_entities([DiagnosticsSensor(entry, monitor.coordinator, description) for description in SENSORS]
+                       + [BluetoothDeviceSensor(entry, entry.runtime_data, description) for description in DEVICE_SENSORS])
 
 
 class DiagnosticsSensor(CoordinatorEntity, SensorEntity):
@@ -171,3 +172,50 @@ class DiagnosticsSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.key == "active_services" and snapshot is not None:
             return {"total_services": len(SERVICES), **snapshot.services}
         return None
+
+
+DEVICE_SENSORS = (
+    SensorEntityDescription(key="bluetooth_connected_names", translation_key="bluetooth_connected_names",
+                            icon="mdi:bluetooth-connect"),
+    SensorEntityDescription(key="bluetooth_paired_count", translation_key="bluetooth_paired_count",
+                            icon="mdi:devices"),
+    SensorEntityDescription(key="bluetooth_pairing_remaining", translation_key="bluetooth_pairing_remaining",
+                            device_class=SensorDeviceClass.DURATION, native_unit_of_measurement=UnitOfTime.SECONDS,
+                            icon="mdi:timer-outline"),
+)
+
+
+class BluetoothDeviceSensor(DiagnosticsSensor):
+    def __init__(self, entry, monitor, description):
+        super().__init__(entry, monitor.coordinator, description)
+        self.monitor = monitor
+        self._attr_unique_id = f"{entry.data[CONF_BASE_TOPIC]}_{description.key}"
+
+    @property
+    def native_value(self):
+        snapshot = self.monitor.data
+        if snapshot is None:
+            return None
+        key = self.entity_description.key
+        if key == "bluetooth_pairing_remaining":
+            return snapshot.pairing_remaining
+        if key == "bluetooth_paired_count":
+            return sum(d["paired"] for d in snapshot.devices)
+        return ", ".join(d["name"] for d in snapshot.devices if d["connected"])[:255] or "—"
+
+    @property
+    def extra_state_attributes(self):
+        snapshot = self.monitor.data
+        if snapshot is None:
+            return None
+        key = self.entity_description.key
+        if key == "bluetooth_pairing_remaining":
+            return {"pairing_enabled": snapshot.pairing}
+        if key == "bluetooth_paired_count":
+            pending = snapshot.pending if self.monitor.eligible("confirm_remove") else None
+            return {"devices": [d for d in snapshot.devices if d["paired"] or d["trusted"]],
+                    "pending_removal": next((d["name"] for d in snapshot.devices
+                                             if pending and d["id"] == pending["device_id"]), None),
+                    "confirmation_seconds": pending["remaining"] if pending else 0}
+        return {"devices": [d["name"] for d in snapshot.devices if d["connected"]],
+                "count": sum(d["connected"] for d in snapshot.devices)}

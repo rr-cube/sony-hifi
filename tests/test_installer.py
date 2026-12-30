@@ -75,7 +75,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_payload_and_hash_verification(self):
         prepared = manager.verify_payload(PI, manager.ALL_FILES)
-        self.assertEqual(len(prepared), 10)
+        self.assertEqual(len(prepared), 12)
         with tempfile.TemporaryDirectory() as tmp:
             import shutil
             source = Path(tmp) / "pi"
@@ -95,6 +95,24 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(self.install.path(manager.LIB / "bluetooth-bridge.py").exists())
         self.assertTrue(self.systemd.units[manager.BRIDGE_UNITS[0]]["active"])
         self.assertFalse(self.install.state()["history"])
+
+    def test_update_adds_new_device_service_and_rolls_back(self):
+        unit = manager.DEVICE_UNIT
+        unit_file = self.install.path(manager.UNITS / unit)
+        script = self.install.path(manager.LIB / "bluetooth-devices.py")
+        unit_file.unlink()
+        self.systemd.units.pop(unit)
+        self.install.install(update=True, dry_run=True)
+        self.assertFalse(unit_file.exists())
+        self.install.install(update=True)
+        self.assertTrue(unit_file.exists())
+        self.assertTrue(script.exists())
+        self.assertTrue(self.systemd.units[unit]["active"])
+        self.install.rollback()
+        self.assertFalse(unit_file.exists())
+        self.assertFalse(script.exists())
+        self.assertFalse(self.systemd.units[unit]["active"])
+        self.assertTrue(self.systemd.units[manager.BRIDGE_UNITS[0]]["active"])
 
     def test_failed_install_restores_previous_state(self):
         self.systemd.fail_start = manager.BRIDGE_UNITS[-1]

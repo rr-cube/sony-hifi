@@ -36,7 +36,7 @@ Pi per 3,5-mm-Stereo-auf-Cinch-Kabel mit dem Audio-Eingang der Anlage verbinden 
 2. Einstellungen → Personen → Benutzer: einen separaten Nicht-Administrator für MQTT anlegen, z. B. `sony-hifi` (ggf. erweiterte Funktionen aktivieren). Alternativ lokale Broker-Logins gemäß der Mosquitto-App-Dokumentation einrichten.
 3. Einstellungen → Geräte & Dienste → MQTT hinzufügen/konfigurieren. Bestehende MQTT-Integration nicht erneut einrichten.
 4. Broker-IP im privaten LAN und Port notieren, Standard ohne TLS ist 1883. Zugangsdaten bleiben lokal. Keine MQTT-Ports ins Internet freigeben. Für segmentierte Netze gezielt nur erforderliche Verbindungen erlauben; für AirPlay mDNS/Multicast und PTP-Verkehr berücksichtigen.
-5. Bei eigenen ACLs dem Pi das Schreiben/Lesen der benötigten `sony-hifi/#`-Topics und das Schreiben der eigenen Discovery-Topics unter `homeassistant/+/sony_gp7/+/config` ermöglichen; Home Assistant muss Statusdaten lesen und Befehle auf `sony-hifi/airplay/remote`, `sony-hifi/bluetooth/pairing/set` und `sony-hifi/bluetooth/media/set` senden können. Bei benutzerdefiniertem Basistopic ändern sich die Discovery-IDs.
+5. Bei eigenen ACLs dem Pi das Schreiben/Lesen der benötigten `sony-hifi/#`-Topics und das Schreiben der eigenen Discovery-Topics unter `homeassistant/+/sony_gp7/+/config` ermöglichen; Home Assistant muss Statusdaten lesen und Befehle auf `sony-hifi/airplay/remote`, `sony-hifi/bluetooth/pairing/set` sowie `sony-hifi/bluetooth/media/set` und `sony-hifi/bluetooth/devices/set` senden können. Bei benutzerdefiniertem Basistopic ändern sich die Discovery-IDs.
 
 Offizielle Anleitung: [MQTT-Integration](https://www.home-assistant.io/integrations/mqtt/).
 
@@ -57,15 +57,15 @@ apt install --dry-run --no-install-recommends systemd-dev
 sudo apt install --no-install-recommends systemd-dev
 ```
 
-Das Projekt von GitHub beziehen. Auf der [Release-Seite](https://github.com/rr-cube/sony-hifi/releases) eine veröffentlichte Version wählen, z. B. v0.4.0 nach Veröffentlichung:
+Das Projekt von GitHub beziehen. Auf der [Release-Seite](https://github.com/rr-cube/sony-hifi/releases) eine veröffentlichte Version wählen, z. B. v0.5.0 nach Veröffentlichung:
 
 ```bash
 git clone https://github.com/rr-cube/sony-hifi.git ~/sony-hifi-project
 cd ~/sony-hifi-project
-git checkout --detach v0.4.0
+git checkout --detach v0.5.0
 ```
 
-Falls ein Release wegen GitHub Actions noch nicht existiert, nur eine explizit mitgeteilte geprüfte Commit-SHA anstelle des Tags auschecken. Nicht blind `main` als stabile Version behandeln. Das Release enthält auch ein Pi-Quellarchiv mit SHA-256-Prüfsumme.
+Falls ein Release wegen GitHub Actions noch nicht existiert, nur eine explizit mitgeteilte geprüfte Commit-SHA anstelle des Tags auschecken. Nicht blind `main` als stabile Version behandeln. Automatisch erstellte Releases enthalten ein Pi-Quellarchiv mit SHA-256-Prüfsumme; bei manuellen Releases siehe [Release-Anleitung](RELEASING.md).
 
 ```bash
 sudo /usr/bin/python3 pi/install.py configure
@@ -195,7 +195,7 @@ sudo /usr/bin/python3 pi/install.py install --fresh
 sudo /usr/bin/python3 pi/install.py status
 ```
 
-`--fresh` installiert den Base-Controller, BlueZ-Agent, den Audio-Playback-Service, `sony-bt` sowie Bluetooth- und Diagnose-Bridge. Es verweigert die Übernahme eines bestehenden Controllers. NQPTP, Shairport, Avahi, BlueALSA und Bluetooth müssen vorher aktiv sein. Die sieben bestehenden Audio-/Steuerdienste und der zusätzliche Diagnosedienst sollten nun aktiv sein. Der Installer prüft Payload-Checksummen und legt vor jeder Änderung ein lokales Backup der verwalteten Dateien und Service-Zustände an.
+`--fresh` installiert den Base-Controller, BlueZ-Agent, den Audio-Playback-Service, `sony-bt` sowie Bluetooth-, Diagnose- und Geräteverwaltungs-Bridge. Es verweigert die Übernahme eines bestehenden Controllers. NQPTP, Shairport, Avahi, BlueALSA und Bluetooth müssen vorher aktiv sein. Der Statusbefehl sollte alle elf Dienste als aktiv anzeigen. Der Installer prüft Payload-Checksummen und legt vor jeder Änderung ein lokales Backup der verwalteten Dateien und Service-Zustände an.
 
 ```bash
 sudo sony-bt pair
@@ -210,24 +210,34 @@ Innerhalb von 180 Sekunden am iPhone in den Bluetooth-Einstellungen verbinden. I
 3. Gewünschte veröffentlichte Version installieren (oder die ausdrücklich freigegebene Revision). Home Assistant neu starten.
 4. Einstellungen → Geräte & Dienste → Integration hinzufügen → Sony HiFi.
 5. MQTT-Basistopic `sony-hifi` (oder das tatsächlich konfigurierte Topic).
-6. Das Gerät Sony CMT-GP7 öffnen. Player, Bluetooth-Kopplungsschalter und sechs native Diagnosesensoren sollten erscheinen.
+6. Das Gerät Sony CMT-GP7 öffnen. Player, Bluetooth-Kopplungsschalter, sechs native Diagnosesensoren und die neue Geräteverwaltung sollten erscheinen.
 
 Test: AirPlay und Bluetooth nacheinander starten, Titel und Status vergleichen, Play/Pause, vorher/nächster Titel und Lautstärke bei niedriger Lautstärke testen. Bluetooth trennen. Beide Quellen erneut wechseln. Diagnosewerte und Dienststatus prüfen. Abschließend den Pi neu starten und `sudo /usr/bin/python3 pi/install.py status` ausführen. Die physische Anlage lässt sich ohne IR-Hardware noch nicht fernsteuern; die automatische Quellenwahl betrifft nur den Media Player.
 
+### Bluetooth-Geräte verwalten (ab v0.5.0)
+
+- Im Gerät **Sony CMT-GP7** den Kopplungsschalter aktivieren. „Kopplung Restzeit“ zeigt die verbleibenden Sekunden (bei unbekanntem Timer: unbekannt).
+- „Verbundene Bluetooth-Geräte“ zeigt Namen; „Gekoppelte Bluetooth-Geräte“ zeigt die Anzahl sowie die Geräteliste in den Attributen.
+- Bei „Bluetooth-Gerät auswählen“ das gewünschte Gerät per Namen auswählen. Gleiche Namen erhalten einen ID-Zusatz.
+- „Gerät trennen“ beendet nur die Verbindung. Das Gerät bleibt gekoppelt und kann sich erneut verbinden; manche Telefone verbinden sich automatisch.
+- Zum Vergessen „Gerät entfernen vorbereiten“ drücken. Erst danach wird „Entfernen bestätigen“ für maximal 20 Sekunden verfügbar. „Entfernen abbrechen“, eine neue Auswahl oder Zeitablauf verhindert eine Bestätigung über diese Auswahl. Nach endgültiger Entfernung muss das Telefon erneut gekoppelt werden (ggf. zuerst in den Bluetooth-Einstellungen vergessen).
+- Die Geräteverwaltung verwendet `sony-hifi/bluetooth/devices/state`, `/availability` und `/set`. Bei MQTT-ACLs muss der Pi Status schreiben und Befehle lesen können, HA umgekehrt. Nur vertrauenswürdigen MQTT-Clients Schreibzugang zum Befehls-Topic geben: die Bestätigung schützt vor Bedienfehlern, nicht vor einem böswilligen berechtigten Client.
+- Zum Testen zuerst vorbereiten/abbrechen und Zeitablauf prüfen; nur ein entbehrliches Testgerät wirklich entfernen. Wenn der Dienst ausfällt, sind die Entitäten spätestens nach 45 Sekunden nicht verfügbar. Die Audio-Dienste sind davon unabhängig.
+
 ## 8. Update und Rollback
 
-Beim existierenden, funktionierenden Pi **kein** `--fresh` verwenden. Der Installer verwaltet bei normalen Updates lediglich die zwei Projekt-Bridges, nicht alte Base-Skripte, BlueALSA, Shairport, NQPTP, MQTT-Konfiguration oder gepaarte Geräte. Neue Bridge-Programme werden in `/usr/local/lib/sony-hifi` (root-geschützt) installiert. Alte Skripte und Konfiguration in `/opt/sony-hifi` bleiben unberührt.
+Beim existierenden, funktionierenden Pi **kein** `--fresh` verwenden. Der Installer verwaltet bei normalen Updates lediglich die drei Projekt-Bridges, nicht alte Base-Skripte, BlueALSA, Shairport, NQPTP, MQTT-Konfiguration oder gepaarte Geräte. Neue Bridge-Programme werden in `/usr/local/lib/sony-hifi` (root-geschützt) installiert. Alte Skripte und Konfiguration in `/opt/sony-hifi` bleiben unberührt.
 
 ```bash
 cd ~/sony-hifi-project
 git fetch --tags
-git checkout --detach v0.4.0  # oder ausdrücklich geprüfte Commit-SHA
+git checkout --detach v0.5.0  # oder ausdrücklich geprüfte Commit-SHA
 sudo /usr/bin/python3 pi/install.py update --dry-run
 sudo /usr/bin/python3 pi/install.py update
 sudo /usr/bin/python3 pi/install.py status
 ```
 
-Wenn die Projekt-Bridges noch fehlen, statt `update` den Befehl `install` **ohne** `--fresh` verwenden. Ein maskierter oder leerer Dienst wird nicht stillschweigend übergangen. Zuerst klären, warum er maskiert wurde, und nur bei Absicht ausdrücklich unmaskieren (`sudo systemctl unmask <dienst>`).
+Beim Upgrade von v0.4.0 wird der neue Dienst `sony-hifi-bt-devices.service` ergänzt; ein Rollback entfernt ihn wieder. Wenn die bisherigen Projekt-Bridges noch fehlen, statt `update` den Befehl `install` **ohne** `--fresh` verwenden. Ein maskierter oder leerer Dienst wird nicht stillschweigend übergangen. Zuerst klären, warum er maskiert wurde, und nur bei Absicht ausdrücklich unmaskieren (`sudo systemctl unmask <dienst>`).
 
 Die verwalteten Dienste werden kurz gestoppt und wieder gestartet; Audio-Dienste selbst werden bei einem normalen Update nicht neugestartet. Die Installer-Prüfung bestätigt nur systemd-Aktivität, nicht MQTT-Daten oder tatsächlichen Ton. Im Fehlerfall versucht der Installer automatisch, die vorherigen Dateien und aktiven/aktivierten Dienste wiederherzustellen. Ein manuelles Rollback (auch nach unterbrochenem Update):
 
@@ -255,9 +265,10 @@ sudo /usr/bin/python3 pi/install.py status
 sudo journalctl -u sony-hifi-controller -n 40 --no-pager
 sudo journalctl -u sony-hifi-bt-bridge -n 40 --no-pager
 sudo journalctl -u sony-hifi-diagnostics -n 40 --no-pager
+sudo journalctl -u sony-hifi-bt-devices -n 40 --no-pager
 timedatectl
 aplay -l
 bluetoothctl show
 ```
 
-In der HA-MQTT-Integration Nachrichten auf `sony-hifi/diagnostics/#` und `sony-hifi/bluetooth/media/#` belauschen. Diagnosedaten kommen innerhalb von 30 Sekunden, und bei fehlendem Heartbeat werden sie nach höchstens 90 Sekunden ungültig. Keine Zugangsdaten in Issues/Screenshots teilen.
+In der HA-MQTT-Integration Nachrichten auf `sony-hifi/diagnostics/#` sowie `sony-hifi/bluetooth/media/#` und `sony-hifi/bluetooth/devices/#` belauschen. Diagnosedaten kommen innerhalb von 30 Sekunden, und bei fehlendem Heartbeat werden sie nach höchstens 90 Sekunden ungültig. Keine Zugangsdaten in Issues/Screenshots teilen.

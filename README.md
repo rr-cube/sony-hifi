@@ -2,7 +2,7 @@
 
 Home Assistant custom integration for a Sony CMT-GP7 retrofitted with a Raspberry Pi, Shairport Sync (AirPlay 2), and an MQTT-connected controller.
 
-**Version 0.4.0 — early test version.** Unified AirPlay 2 and optional Bluetooth media player. It does not replace the original Sony amplifier or its controls.
+**Version 0.5.0 — early test version.** Unified AirPlay 2 and optional Bluetooth media player. It does not replace the original Sony amplifier or its controls.
 
 ## Installation & Dokumentation
 
@@ -27,13 +27,13 @@ Use `install` instead of `update` if the optional bridge services have not alrea
 sudo /usr/bin/python3 pi/install.py rollback
 ```
 
-Normal updates manage only the two bridge services, with checksummed payloads, local backups and root-protected program files. Existing credentials, Bluetooth pairings and audio configuration are not changed. Home Assistant must be updated separately through Marketplace, then restarted. A fresh Pi requires the upstream AirPlay/BlueALSA setup first; see the full installation guide. This release's installer has been tested with mocked systemd and temporary files, not yet on a second real Pi.
+Normal updates manage only the three bridge/device-manager services, with checksummed payloads, local backups and root-protected program files. Existing credentials, Bluetooth pairings and audio configuration are not changed. Home Assistant must be updated separately through Marketplace, then restarted. A fresh Pi requires the upstream AirPlay/BlueALSA setup first; see the full installation guide. v0.4.0 update and rollback passed live tests on the original Pi 4; fresh installation is still unverified. v0.5.0 has automated tests but needs live acceptance.
 
 ### Home Assistant
 
 Requires a configured private MQTT broker and Home Assistant 2026.3+ for local brand PNGs. Add the repository URL via Marketplace → Add from link as an integration. Install the selected version, restart Home Assistant, then add **Sony HiFi** under Settings → Devices & services using base topic `sony-hifi`. The current integration has its own original HiFi icon under `custom_components/sony_hifi/brand/`.
 
-The Pi MQTT settings are in root-only `/etc/sony-hifi-mqtt.conf`. The service availability topic is `sony-hifi/availability`. AirPlay uses `sony-hifi/airplay`; Bluetooth commands and state use `sony-hifi/bluetooth/media/`; diagnostics publish retained snapshots every 30 seconds. Use distinct AirPlay and Bluetooth display names on the iPhone without changing MQTT topics.
+The Pi MQTT settings are in root-only `/etc/sony-hifi-mqtt.conf`. The service availability topic is `sony-hifi/availability`. AirPlay uses `sony-hifi/airplay`; Bluetooth commands and state use `sony-hifi/bluetooth/media/`; diagnostics publish retained snapshots every 30 seconds. Device management uses `sony-hifi/bluetooth/devices/{state,availability,set}`. Use distinct AirPlay and Bluetooth display names on the iPhone without changing MQTT topics.
 
 ## Features and limitations
 
@@ -48,7 +48,8 @@ The Pi MQTT settings are in root-only `/etc/sony-hifi-mqtt.conf`. The service av
 - With the optional bridge, Bluetooth title, artist, album, play/pause state and codec are read from BlueZ and BlueALSA. AVRCP pause takes precedence over an active PCM transport. The bridge polls once per second; device updates may arrive later.
 - Play/pause, stop, next/previous and relative volume use the Bluetooth player/PCM when available. The original iPhone/Pi setup passed live playback and volume control tests; other senders may behave differently. The volume is BlueALSA's input volume, not the physical Sony knob.
 - Automatic selection uses the newest source entering playback, then playing > paused > idle. This controls the Home Assistant display and command target only; it does not switch the amplifier or prevent simultaneous audio. Bluetooth artwork is not provided. CD/tape/radio/IR control is not implemented.
-- v0.2.0 was validated on a live Pi 4 and Home Assistant (all eight Bluetooth metadata/control/source-switch checks passed); all seven existing services were active after reboot. The v0.3.0 diagnostic readings were then confirmed live. The v0.4.0 installer still needs real-system validation. Run the acceptance checklist below before relying on automation.
+- Bluetooth device management (v0.5.0): see connected device names, paired device count, and pairing countdown. Select a specific Bluetooth device, disconnect without unpairing, or explicitly prepare and confirm removal within 20 seconds. The existing pairing switch opens the 180-second window. Devices are selected by stable opaque identifiers, never by list position. Only authorize trusted MQTT clients; the two-step protocol prevents accidental removal, not malicious broker clients.
+- v0.2.0 was validated on a live Pi 4 and Home Assistant (all eight Bluetooth metadata/control/source-switch checks passed); all seven existing services were active after reboot. The v0.3.0 diagnostic readings were then confirmed live. v0.4.0 update and rollback and all five live acceptance checks passed on the original Pi. A fresh install and v0.5.0 live acceptance remain outstanding. Run the acceptance checklist below before relying on automation.
 
 ## Acceptance checklist
 
@@ -62,11 +63,12 @@ The Pi MQTT settings are in root-only `/etc/sony-hifi-mqtt.conf`. The service av
 - Restart Home Assistant and reconnect AirPlay; observe fresh status and confirm Bluetooth still works.
 - Stop Pi controller or disconnect MQTT: player becomes unavailable (MQTT last will may take time).
 - With the diagnostics bridge installed, verify all six sensors, including seven active services and individual service attributes. Compare temperature, uptime and WLAN signal to Pi commands. Disconnect/stop only the diagnostics bridge and verify its sensors become unavailable while audio remains usable, then restart it.
-- Remove the integration: only its media player, diagnostic sensors and subscriptions are removed; existing MQTT entities and Pi services are untouched.
+- Verify Bluetooth inventory, pairing countdown, disconnect/reconnect, prepare/cancel and expiration; remove only an explicitly expendable test device, then pair it again. Stop the device-management service and verify it becomes unavailable while audio remains usable.
+- Remove the integration: only its native entities and subscriptions are removed; existing MQTT entities and Pi services are untouched.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md) and [GitHub Releases](https://github.com/rr-cube/sony-hifi/releases). The release workflow publishes a tagged release and a checksummed Pi source archive after tests succeed. A queued workflow is not a published release. Versions that already have a release are never republished.
+See [CHANGELOG.md](CHANGELOG.md) and [GitHub Releases](https://github.com/rr-cube/sony-hifi/releases). The release workflow publishes a tagged release and a checksummed Pi source archive after tests succeed. A queued workflow is not a published release. Versions that already have a release are never republished. If GitHub-hosted runners are unavailable, see the manual release procedure in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Development
 

@@ -28,7 +28,8 @@ CONFIG = Path("/etc/sony-hifi-mqtt.conf")
 STATE = Path("/var/lib/sony-hifi-installer")
 LIB = Path("/usr/local/lib/sony-hifi")
 UNITS = Path("/etc/systemd/system")
-BRIDGE_UNITS = ("sony-hifi-bt-bridge.service", "sony-hifi-diagnostics.service")
+DEVICE_UNIT = "sony-hifi-bt-devices.service"
+BRIDGE_UNITS = ("sony-hifi-bt-bridge.service", "sony-hifi-diagnostics.service", DEVICE_UNIT)
 BASE_UNITS = ("sony-bluetooth-agent.service", "sony-bluetooth.service", "sony-hifi-controller.service")
 BASE_FILES = (
     ("base/bluetooth_agent.py", LIB / "bluetooth-agent.py", 0o644),
@@ -39,6 +40,7 @@ BASE_FILES = (
 BRIDGE_FILES = (
     ("bluetooth_bridge.py", LIB / "bluetooth-bridge.py", 0o644),
     ("diagnostics_bridge.py", LIB / "diagnostics-bridge.py", 0o644),
+    ("bluetooth_devices.py", LIB / "bluetooth-devices.py", 0o644),
     *((unit, UNITS / unit, 0o644) for unit in BRIDGE_UNITS),
 )
 ALL_FILES = BASE_FILES + BRIDGE_FILES
@@ -357,7 +359,7 @@ class Installer:
             self.preflight(fresh)
             for unit in units:
                 facts = self.facts(unit)
-                if update and not facts["exists"]:
+                if update and not facts["exists"] and unit != DEVICE_UNIT:
                     raise InstallError(f"Missing {unit}; use install to repair.")
             print("Will manage:", ", ".join(units))
             if dry_run:
